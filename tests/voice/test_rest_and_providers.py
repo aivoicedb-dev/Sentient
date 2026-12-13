@@ -256,6 +256,41 @@ async def test_elevenlabs_missing_default_requires_a_choice(fake_keys, status):
 
 
 @respx.mock
+async def test_elevenlabs_refreshes_missing_default_and_reuses_a_hit(fake_keys):
+    talia = "OZ0L6eISlOejga3XjDFt"
+    listing = respx.get("https://api.elevenlabs.io/v1/voices").mock(side_effect=[
+        httpx.Response(200, json={"voices": []}),
+        httpx.Response(200, json={"voices": [{"voice_id": talia}]}),
+    ])
+    speech = respx.post(f"https://api.elevenlabs.io/v1/text-to-speech/{talia}").mock(
+        return_value=httpx.Response(200, content=tone(200, sr=22050))
+    )
+    tts = ElevenLabsTTS()
+    assert await tts.voices() == []
+    await tts.synthesize("Hi.")
+    await tts.synthesize("Again.")
+    assert listing.call_count == 2
+    assert speech.call_count == 2
+
+
+@pytest.mark.parametrize("status", [200, 403])
+@respx.mock
+async def test_elevenlabs_rejects_unavailable_default_after_refresh(fake_keys, status):
+    listing = respx.get("https://api.elevenlabs.io/v1/voices").mock(side_effect=[
+        httpx.Response(200, json={"voices": [{"voice_id": "personal"}]}),
+        httpx.Response(status, json={"voices": []}),
+    ])
+    tts = ElevenLabsTTS()
+    with pytest.raises(VoiceError, match="Choose an ElevenLabs voice"):
+        await tts.synthesize("First.")
+    assert listing.call_count == 1
+    with pytest.raises(VoiceError, match="Choose an ElevenLabs voice"):
+        await tts.synthesize("Retry.")
+    assert listing.call_count == 2
+    assert all(call.request.method == "GET" for call in respx.calls)
+
+
+@respx.mock
 async def test_elevenlabs_configured_voice_needs_no_listing_permission(fake_keys):
     route = respx.post("https://api.elevenlabs.io/v1/text-to-speech/selected").mock(
         return_value=httpx.Response(200, content=tone(200, sr=22050))

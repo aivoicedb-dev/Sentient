@@ -514,10 +514,12 @@ class ElevenLabsTTS(TTSProvider):
         key = require_key("elevenlabs", "ELEVENLABS_API_KEY", "ElevenLabs")
         vid = voice if voice is not None else self.voice
         if not vid:
-            # Never choose an arbitrary personal voice or assume the account has Library access.
-            if not any(v["id"] == ELEVENLABS_DEFAULT_VOICE for v in await self.voices()):
-                raise VoiceError("Choose an ElevenLabs voice your API key can access in Settings > Voice.")
             vid = ELEVENLABS_DEFAULT_VOICE
+            # The user may have added Talia since the last status check.
+            if not any(v["id"] == vid for v in self._voices_cache or ()):
+                self._voices_cache = None
+                if not any(v["id"] == vid for v in await self.voices()):
+                    raise VoiceError("Choose an ElevenLabs voice your API key can access in Settings > Voice.")
         body = {
             "text": text,
             "model_id": self.model,
